@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Bonz's Pizza: Nightmare Reality</title>
+    <style>
+        :root { --green: #00ff41; --red: #ff0000; --purple: #8000ff; }
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Courier New', monospace; color: white; touch-action: none; }
+        
+        /* TELAS */
+        #menu-inicial, #jumpscare-screen, #blackout, #nightmare-overlay { position: fixed; width: 100%; height: 100%; z-index: 9000; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+        #menu-inicial { pointer-events: all; background: #000; }
+        #nightmare-overlay { display: none; background: rgba(255, 0, 0, 0.2); backdrop-filter: invert(1); z-index: 8000; }
+        
+        /* HUD */
+        #hud { position: fixed; top: 10px; left: 10px; z-index: 100; display: none; background: rgba(0,0,0,0.7); padding: 10px; border: 1px solid #444; }
+        .bar-container { width: 150px; height: 10px; border: 1px solid #fff; margin-bottom: 5px; }
+        #power-fill { width: 100%; height: 100%; background: var(--green); }
+        #insomnia-fill { width: 100%; height: 100%; background: var(--purple); }
+
+        /* TABLET & VÍRUS */
+        #tablet-interface { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #050505; z-index: 2000; display: none; border: 15px solid #222; box-sizing: border-box; }
+        #virus-alert { position: absolute; top: 20%; left: 50%; transform: translateX(-50%); background: red; color: white; padding: 15px; display: none; z-index: 3000; animation: flash 0.2s infinite; }
+        @keyframes flash { 0% { opacity: 1; } 50% { opacity: 0; } }
+        
+        #display-cam { width: 100%; height: 50%; background: #111; display: flex; align-items: center; justify-content: center; border-bottom: 2px solid var(--green); font-size: 2rem; color: var(--green); }
+        
+        #map-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 20px; }
+        .cam-btn { background: #000; border: 1px solid var(--green); color: var(--green); padding: 15px; font-weight: bold; }
+
+        /* SHADOW JUMPSCARE */
+        #shadow-guy { position: fixed; width: 100%; height: 100%; background: url('https://i.imgur.com/vH977rU.png') center no-repeat; background-size: contain; z-index: 5000; display: none; filter: brightness(0); }
+
+        .controls { position: fixed; bottom: 20px; width: 100%; display: flex; justify-content: space-around; z-index: 500; }
+        .game-btn { padding: 15px; background: rgba(0,0,0,0.9); color: white; border: 2px solid #fff; }
+    </style>
+</head>
+<body>
+
+<div id="nightmare-overlay"><h1>MODO PESADELO</h1></div>
+<div id="shadow-guy"></div>
+<div id="jumpscare-screen"><div style="width:200px; height:200px; background:red; clip-path:circle();"></div></div>
+<div id="blackout"><h2 id="falas-bonz"></h2></div>
+
+<div id="menu-inicial">
+    <h1 style="color:red;">BONZ'S PIZZA</h1>
+    <button class="game-btn" onclick="iniciarJogo()">INICIAR TURNO</button>
+</div>
+
+<div id="hud">
+    ENERGIA: <div class="bar-container"><div id="power-fill"></div></div>
+    INSONIA: <div class="bar-container"><div id="insomnia-fill"></div></div>
+    <div id="relogio">12:00 AM</div>
+</div>
+
+<div id="tablet-interface">
+    <div id="virus-alert">VÍRUS DETECTADO! <br> <button onclick="limparVirus()" style="background:white; color:red; border:none; padding:5px; font-weight:bold;">REMOVER</button></div>
+    <div id="display-cam">CAM 01</div>
+    <div id="map-grid" id="cam-container"></div>
+    <button class="game-btn" style="position:static; margin: 20px;" onclick="fecharTablet()">BAIXAR MONITOR</button>
+</div>
+
+<div class="controls">
+    <button class="game-btn" onclick="togglePorta()">PORTA</button>
+    <button class="game-btn" onclick="toggleLuzTeto()">LUZ TETO</button>
+    <button class="game-btn" onclick="abrirTablet()">TABLET</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+    let scene, camera, renderer, porta, luzSala, lanternaTeto;
+    let emJogo = false, energia = 100, insonia = 100, noPesadelo = false;
+    let portaAberta = true, virusAtivo = false, tabletAberto = false;
+
+    function playSfx(f, t, d, v=0.05) {
+        let ctx = new (window.AudioContext || window.webkitAudioContext)();
+        let o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = t; o.frequency.value = f; g.gain.value = v;
+        o.connect(g); g.connect(ctx.destination);
+        o.start(); o.stop(ctx.currentTime + d);
+    }
+
+    function iniciarJogo() {
+        document.getElementById('menu-inicial').style.display = 'none';
+        setup3D();
+        document.getElementById('hud').style.display = 'block';
+        gerarCams();
+        emJogo = true;
+        loopIA();
+    }
+
+    function setup3D() {
+        scene = new THREE.Scene();
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+        renderer = new THREE.WebGLRenderer();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const room = new THREE.Mesh(new THREE.BoxGeometry(10, 8, 10), new THREE.MeshStandardMaterial({color: 0x111, side: THREE.BackSide}));
+        scene.add(room);
+
+        luzSala = new THREE.PointLight(0xffffff, 0.7, 15);
+        luzSala.position.set(0, 3, 0);
+        scene.add(luzSala);
+
+        porta = new THREE.Mesh(new THREE.BoxGeometry(4, 6, 0.2), new THREE.MeshStandardMaterial({color: 0x222}));
+        porta.position.set(0, 3, -4.9);
+        scene.add(porta);
+
+        lanternaTeto = new THREE.SpotLight(0xffffff, 0, 5, 0.5);
+        lanternaTeto.position.set(0, 3.8, 0);
+        lanternaTeto.target.position.set(0, 5, 0);
+        scene.add(lanternaTeto);
+        scene.add(lanternaTeto.target);
+
+        camera.position.set(0, 1.6, 2);
+        render();
+    }
+
+    // OLHAR VERTICAL
+    let touchY = 0;
+    window.addEventListener('touchmove', e => {
+        if(!emJogo || tabletAberto) return;
+        let diff = touchY - e.touches[0].clientY;
+        camera.rotation.x = Math.max(0, Math.min(1.2, camera.rotation.x + (diff * 0.005)));
+        touchY = e.touches[0].clientY;
+    });
+
+    function loopIA() {
+        setInterval(() => {
+            if(!emJogo) return;
+
+            // Consumo e Insônia
+            insonia -= noPesadelo ? 0 : 0.2;
+            if(virusAtivo) insonia -= 0.5;
+            
+            document.getElementById('insomnia-fill').style.width = insonia + "%";
+            
+            if(insonia <= 0 && !noPesadelo) entrarNoPesadelo();
+
+            // Sorteio Shadow Jumpscare (Enquanto tablet aberto)
+            if(tabletAberto && Math.random() > 0.97 && !virusAtivo) {
+                shadowJumpscare();
+            }
+
+            // Sorteio Vírus
+            if(tabletAberto && Math.random() > 0.95 && !virusAtivo) {
+                virusAtivo = true;
+                document.getElementById('virus-alert').style.display = 'block';
+                playSfx(150, 'sawtooth', 0.5);
+            }
+        }, 1000);
+    }
+
+    function shadowJumpscare() {
+        const shadow = document.getElementById('shadow-guy');
+        shadow.style.display = 'block';
+        playSfx(100, 'sine', 0.2, 0.2);
+        insonia -= 40;
+        setTimeout(() => { shadow.style.display = 'none'; }, 500);
+    }
+
+    function entrarNoPesadelo() {
+        noPesadelo = true;
+        document.getElementById('nightmare-overlay').style.display = 'flex';
+        playSfx(50, 'square', 1);
+        // No pesadelo, Michael fica preso até a barra recarregar ou ele morrer
+    }
+
+    function limparVirus() {
+        virusAtivo = false;
+        document.getElementById('virus-alert').style.display = 'none';
+        playSfx(800, 'sine', 0.1);
+    }
+
+    function gerarCams() {
+        const grid = document.getElementById('map-grid');
+        for(let i=1; i<=8; i++) {
+            let btn = document.createElement('button');
+            btn.className = 'cam-btn'; btn.innerText = 'C' + i;
+            btn.onclick = () => { 
+                document.getElementById('display-cam').innerText = 'CAM 0' + i;
+                playSfx(500, 'sine', 0.05);
+            };
+            grid.appendChild(btn);
+        }
+    }
+
+    function togglePorta() {
+        portaAberta = !portaAberta;
+        porta.position.y = portaAberta ? 3 : -2;
+        playSfx(80, 'square', 0.3);
+    }
+
+    function toggleLuzTeto() {
+        lanternaTeto.intensity = lanternaTeto.intensity ? 0 : 5;
+        playSfx(1200, 'sine', 0.05);
+    }
+
+    function abrirTablet() { tabletAberto = true; document.getElementById('tablet-interface').style.display = 'flex'; }
+    function fecharTablet() { tabletAberto = false; document.getElementById('tablet-interface').style.display = 'none'; }
+
+    function render() {
+        requestAnimationFrame(render);
+        renderer.render(scene, camera);
+    }
+</script>
+</body>
+</html>
